@@ -86,8 +86,10 @@ enum Automation {
     }
 
     /// Whether the window shows DevTools' own page. Claude opens other windows, some hidden.
+    /// Since Claude 5 its title says so too, which still works when its page doesn't show to
+    /// Accessibility, so DevTools is never left open.
     static func isDevTools(_ window: AXUIElement) -> Bool {
-        webPage(in: window) { $0.scheme == "devtools" } != nil
+        title(of: window).hasPrefix("Developer Tools") || webPage(in: window) { $0.scheme == "devtools" } != nil
     }
 
     /// Electron only shows its web pages to Accessibility while asked to.
@@ -131,8 +133,14 @@ enum Automation {
         }
     }
 
-    static func isTyping(in pid: pid_t) -> Bool {
-        ["AXTextField", "AXTextArea", "AXComboBox"].contains(focusedRole(of: pid))
+    // DevTools' command menu takes one line and its console several. Since Claude 5, DevTools
+    // can open with the cursor already in its console, so just any text field won't do.
+    static func isInCommandMenu(of pid: pid_t) -> Bool {
+        focusedRole(of: pid) == "AXTextField"
+    }
+
+    static func isInConsole(of pid: pid_t) -> Bool {
+        focusedRole(of: pid) == "AXTextArea"
     }
 
     static func isFocused(_ window: AXUIElement, of pid: pid_t) -> Bool {
@@ -481,14 +489,14 @@ final class Model: ObservableObject {
             // The command menu's Show Console puts the cursor in the console.
             Automation.press(Key.p, [.maskCommand, .maskShift], to: pid)
             guard await waitUntil(timeout: .milliseconds(1500), interval: .milliseconds(30), {
-                Automation.isFocused(devTools, of: pid) && Automation.isTyping(in: pid)
+                Automation.isFocused(devTools, of: pid) && Automation.isInCommandMenu(of: pid)
             }) else { return false }
             Automation.type("Show Console", to: pid)
             try? await Task.sleep(for: .milliseconds(200))
             Automation.press(Key.enter, to: pid)
             // Types into Claude only while the cursor is in DevTools, never in a chat.
             guard await waitUntil(timeout: .milliseconds(1500), interval: .milliseconds(30), {
-                Automation.isFocused(devTools, of: pid) && Automation.isTyping(in: pid)
+                Automation.isFocused(devTools, of: pid) && Automation.isInConsole(of: pid)
             }) else { return false }
             Automation.type(command, to: pid)
             try? await Task.sleep(for: .milliseconds(150))
@@ -759,7 +767,7 @@ final class Model: ObservableObject {
         Automation.showWebPages(true, of: pid)
         guard await waitUntil(timeout: .seconds(30), interval: .milliseconds(300), { claudePage(of: pid) != nil }) else {
             Automation.showWebPages(false, of: pid)
-            log("No claude.ai page after 30 s")
+            log("No claude.ai page after 30 s, in \(Automation.windows(of: pid).count) window(s). Restarting this app may help.")
             return
         }
         try? await Task.sleep(for: pageLoadDelay)
@@ -799,7 +807,7 @@ final class Model: ObservableObject {
             Automation.press(Key.p, .maskCommand, to: pid)
             // Types into Claude only while the cursor is in DevTools, never in a chat.
             guard await waitUntil(timeout: .milliseconds(1500), interval: .milliseconds(30), {
-                Automation.isFocused(devTools, of: pid) && Automation.isTyping(in: pid)
+                Automation.isFocused(devTools, of: pid) && Automation.isInCommandMenu(of: pid)
             }) else { return false }
             Automation.type("!cdm", to: pid)
             try? await Task.sleep(for: .milliseconds(150))
@@ -841,7 +849,8 @@ final class Model: ObservableObject {
         }
         Automation.press(Key.i, [.maskCommand, .maskAlternate], to: pid)
         var found: AXUIElement?
-        _ = await waitUntil(timeout: .seconds(8), interval: .milliseconds(50)) {
+        // Right after Claude starts, its first DevTools can take a while.
+        _ = await waitUntil(timeout: .seconds(20), interval: .milliseconds(50)) {
             found = Automation.windows(of: pid).first { window in
                 !known.contains { CFEqual($0, window) } && Automation.isDevTools(window)
             }

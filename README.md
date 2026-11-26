@@ -165,6 +165,8 @@ app, your conversations and Claude's settings stay as they are.
 - **Mods disappear while Claude is open.** The app runs them again when Claude reloads its
   page. If they still go, click **Settings → Mods in Claude → Run now**, or **Run mods now** in
   the menu bar. No restart needed.
+- **Run now does nothing.** Quit Claude Desktop Mods from its menu bar icon and open it again.
+  Once, after the Mac restarted, it could no longer see Claude's page until it was reopened.
 - **A mod stops working after a Claude update.** Claude's markup probably changed; it's
   listed at the top of [`runtime/runtime.js`](runtime/runtime.js).
 - **Coming from Claude Colors?** `install.py` moves your colors from `config.json` to
