@@ -19,7 +19,7 @@ function claudeDesktopMods(mods, builtAt) {
   window.__cdm?.destroy();
 
   // Claude's sidebar markup in one place, so a Claude update gets fixed here once
-  // rather than in every mod (checked against Claude 4.29):
+  // rather than in every mod (checked against Claude 5.1231):
   //   .df-sortable-section                     the wrapper the user drags to reorder
   //     [data-group-section]                   one section (project or custom group)
   //       [data-group-list^="cg-"]               set on a custom group, which stays above the projects
@@ -28,11 +28,12 @@ function claudeDesktopMods(mods, builtAt) {
   //         [data-group-toggle][aria-expanded] the collapse button
   //       [data-row-key="code:<id>"]           one session row
   //         [data-row-main-button]             the row's text
-  //         [data-attention="working"]         set while the session runs ("unread" once done)
+  //         .df-tab-dot-running                the dot shown while the session runs (Claude 5)
+  //         [data-attention="working"]         the same before Claude 5
   //   [data-select-domain="scheduled"]         the routines list: not a [data-group-section],
   //     [data-row-key="label:scheduled"]       but the same header markup
-  //     [data-row-key="scheduled-task:<id>"]   one routine row: data-attention="unread" once
-  //                                            done, but never "working" while it runs
+  //     [data-row-key="scheduled-task:<id>"]   one routine row: shows when it's done, but not
+  //                                            while it runs
   const sidebar = {
     sections: () => [...document.querySelectorAll("[data-group-section]")],
     title: (section) => section.querySelector("[data-group-name]") ?? section.querySelector("h3 button > span"),
@@ -45,7 +46,7 @@ function claudeDesktopMods(mods, builtAt) {
     isOpen: (section) => section.querySelector("[data-group-toggle]")?.getAttribute("aria-expanded") !== "false",
     rowList: (section) => [...section.children].find((child) => child.querySelector('[data-row-key^="code:"]')),
     nativeShowMore: (rowList) => rowList.querySelector(':scope > [data-row-key^="label:showmore:"]'),
-    isRunning: (section) => Boolean(section.querySelector('[data-attention="working"]')),
+    isRunning: (section) => Boolean(section.querySelector('.df-tab-dot-running, [data-attention="working"]')),
   };
 
   const safely = (mod, fn) => {
@@ -65,7 +66,7 @@ function claudeDesktopMods(mods, builtAt) {
       for (const watcher of watchers) safely(watcher.mod, watcher.callback);
     });
   });
-  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-expanded"] });
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-expanded", "aria-label"] });
 
   const liveKey = (mod) => `cdm:${mod.id}:live-settings`;
   const liveSettings = (mod) => {
