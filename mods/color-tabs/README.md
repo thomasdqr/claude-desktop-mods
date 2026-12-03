@@ -23,6 +23,7 @@ tab groups in Arc.
 | While a session runs | Moving light around the block, pulsing border, shimmer, breathing color, loading bar, sparks, spinner or dot on the icon, or none | Moving light |
 | Routines as a block | Gives scheduled routines their own colored block | On |
 | Sessions per block | How many sessions a block shows before "Show more" | 5 |
+| Session indent | How far sessions sit in from the block title, in pixels | 12 |
 
 Starting colors and icons can also go in `settings.json`, under `projects`:
 
