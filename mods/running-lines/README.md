@@ -5,6 +5,10 @@ notes.md, ran 2 commands, 1 still running", with a faint shimmer while work runs
 makes that line stand out until the work finishes: a bolder color, a stronger shimmer and a
 pulsing dot.
 
+<p align="center">
+  <img src="screenshot.png" alt="A Code-tab transcript with Running Lines: the summary line's '1 still running' in bold orange with a pulsing dot" width="560">
+</p>
+
 ## Settings
 
 | Setting | What it does | Default |
