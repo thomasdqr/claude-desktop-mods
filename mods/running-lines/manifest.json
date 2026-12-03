@@ -1,0 +1,30 @@
+{
+  "id": "running-lines",
+  "name": "Running Lines",
+  "version": "0.1.0",
+  "description": "Makes a work line that is still running (\"ran 2 commands, 1 still running\") stand out in the Code tab.",
+  "author": "WaynePottie",
+  "icon": { "symbol": "bolt.horizontal.circle", "color": "#D97757" },
+  "main": "main.js",
+  "settings": [
+    {
+      "key": "look",
+      "type": "choice",
+      "label": "Color",
+      "description": "The color of a line while its work runs.",
+      "options": [
+        { "value": "accent", "label": "Claude orange" },
+        { "value": "strong", "label": "Full text color" }
+      ],
+      "default": "accent"
+    },
+    {
+      "key": "dot",
+      "type": "toggle",
+      "label": "Pulsing dot",
+      "description": "Puts a pulsing dot before the line while its work runs.",
+      "default": true
+    }
+  ],
+  "testedOn": "Claude 18.19841"
+}
