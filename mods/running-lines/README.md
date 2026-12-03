@@ -12,6 +12,6 @@ pulsing dot.
 | Color | Claude orange, or the full text color | Claude orange |
 | Pulsing dot | A pulsing dot before the line | On |
 
-It finds the line by its text ("still running"), in clickable rows only, because the Code tab's
+It finds the line by its text ("still running"), outside message text, because the Code tab's
 class names change between Claude versions. It never touches message text, the sidebar or the
 message box. Tested on Claude 18.19841.

@@ -1,7 +1,7 @@
 {
   "id": "running-lines",
   "name": "Running Lines",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Makes a work line that is still running (\"ran 2 commands, 1 still running\") stand out in the Code tab.",
   "author": "WaynePottie",
   "icon": { "symbol": "bolt.horizontal.circle", "color": "#D97757" },

@@ -3,11 +3,10 @@
 // Claude's Code tab sums up a turn's tool calls in one grey line, such as
 // "Edited notes.md, ran 2 commands, 1 still running", with a faint shimmer while work runs.
 // The page comes from claude.ai, not the app, so its class names aren't stable: this mod
-// finds the line by its text instead. It looks only at clickable rows (the summary line
-// opens the list of calls), never at message prose, and only at short ones.
+// finds the running phrase by its text instead, outside message prose, code, the sidebar
+// and the message box.
 function activate(api) {
   const RUNNING = /\bstill running\b/i;
-  const ROWS = "button, summary, [role='button']";
   const color = api.settings.look === "strong" ? "CanvasText" : "#D97757";
 
   api.css(`
@@ -32,44 +31,35 @@ function activate(api) {
     @keyframes rl-ping { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, ${color} 55%, transparent); }
                          100% { box-shadow: 0 0 0 6px transparent; } }
     ${api.settings.dot ? `
-    [data-rl-row]::before {
+    [data-rl-text]::before {
       content: ""; display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%;
       margin-right: 7px; vertical-align: middle; background: ${color};
     }
     @media (prefers-reduced-motion: no-preference) {
-      [data-rl-row]::before { animation: rl-ping 1.4s ease-out infinite; }
+      [data-rl-text]::before { animation: rl-ping 1.4s ease-out infinite; }
     }` : ""}
   `);
 
-  // The deepest element inside the row whose own text holds the running phrase, so the
-  // restyle replaces Claude's shimmer where Claude draws it.
-  const textElement = (row) => {
-    let best = row;
-    for (const el of row.querySelectorAll("*")) {
-      if (RUNNING.test(el.textContent)) best = el;
-    }
-    return best;
-  };
+  // Text nodes holding the phrase, found natively (cheap even in a long transcript).
+  const FIND = "//text()[contains(translate(., 'STILRUNG', 'stilrung'), 'still running')]";
+  // Message prose, code, the sidebar and the message box can say "still running" too.
+  const SKIP = "p, li, pre, code, blockquote, h1, h2, h3, h4, h5, h6, td, th, nav, aside, " +
+    "[data-group-section], [contenteditable], textarea, input";
 
   const clear = () => {
-    for (const el of document.querySelectorAll("[data-rl-row]")) el.removeAttribute("data-rl-row");
     for (const el of document.querySelectorAll("[data-rl-text]")) el.removeAttribute("data-rl-text");
   };
 
   api.watch(() => {
-    const rows = new Set();
     const texts = new Set();
-    for (const row of document.querySelectorAll(ROWS)) {
-      const text = row.textContent;
-      if (text.length > 300 || !RUNNING.test(text)) continue;
-      // Leave the sidebar and the composer alone.
-      if (row.closest("nav, aside, [data-group-section], [contenteditable='true']")) continue;
-      rows.add(row);
-      texts.add(textElement(row));
+    const found = document.evaluate(FIND, document.body, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+    for (let i = 0; i < found.snapshotLength; i++) {
+      const text = found.snapshotItem(i).parentElement;
+      if (!text || text.closest(SKIP) || !RUNNING.test(text.textContent)) continue;
+      if (text.textContent.length > 200) continue;
+      texts.add(text);
     }
-    for (const el of document.querySelectorAll("[data-rl-row]")) if (!rows.has(el)) el.removeAttribute("data-rl-row");
     for (const el of document.querySelectorAll("[data-rl-text]")) if (!texts.has(el)) el.removeAttribute("data-rl-text");
-    for (const el of rows) if (!el.hasAttribute("data-rl-row")) el.setAttribute("data-rl-row", "");
     for (const el of texts) if (!el.hasAttribute("data-rl-text")) el.setAttribute("data-rl-text", "");
   });
   api.onCleanup(clear);
