@@ -8,6 +8,7 @@ function activate(api) {
   const { sidebar } = api;
   const icons = api.assets.icons;
   const VISIBLE_ROWS = api.settings.visibleRows;
+  const INDENT = Number(api.settings.sessionIndent ?? 12) || 0;
   const ANIMATION = api.settings.runningAnimation;
   const ORBIT_DASH = 84;
   const ORBIT_SPEED = 210; // px per second
@@ -217,7 +218,7 @@ function activate(api) {
     [data-ct-badge] svg { width: 14px; height: 14px; }
 
     /* The app spaces rows with a margin below each; above each keeps the last row flush with the block's padding. */
-    [data-ct-section] [data-row] { border-radius: var(--ct-inner-radius) !important; margin: 2px 0 0 !important; }
+    [data-ct-section] [data-row] { border-radius: var(--ct-inner-radius) !important; margin: 2px 0 0 ${INDENT}px !important; }
     [data-ct-section] [data-row-main-button] { color: var(--ct-soft-text) !important; font-weight: 400 !important; }
     [data-ct-section] [data-row][data-selected] [data-row-main-button],
     [data-ct-section] [data-row-main-button]:hover { color: var(--ct-text) !important; }
@@ -228,7 +229,7 @@ function activate(api) {
 
     [data-ct-more] {
       all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 6px; width: 100%;
-      height: 26px; margin-top: 2px; padding: 0 var(--df-row-px, 10px); border-radius: var(--ct-inner-radius); cursor: pointer;
+      height: 26px; margin: 2px 0 0 ${INDENT}px; width: calc(100% - ${INDENT}px); padding: 0 var(--df-row-px, 10px); border-radius: var(--ct-inner-radius); cursor: pointer;
       font-size: 12px; color: var(--ct-soft-text); opacity: 0.75;
     }
     [data-ct-more]:hover { opacity: 1; background: var(--df-hover); }

@@ -1,7 +1,7 @@
 {
   "id": "color-tabs",
   "name": "Color Tabs",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "description": "Turns each project in the sidebar into a colored block with its own icon.",
   "author": "thomasdqr",
   "icon": { "symbol": "swatchpalette.fill", "color": "#F0609E" },
@@ -44,6 +44,15 @@
       "min": 1,
       "max": 20,
       "default": 5
+    },
+    {
+      "key": "sessionIndent",
+      "type": "number",
+      "label": "Session indent",
+      "description": "How far sessions sit in from the block title, in pixels.",
+      "min": 0,
+      "max": 40,
+      "default": 12
     },
     {
       "key": "projects",
