@@ -218,7 +218,7 @@ function activate(api) {
     [data-ct-badge] svg { width: 14px; height: 14px; }
 
     /* The app spaces rows with a margin below each; above each keeps the last row flush with the block's padding. */
-    [data-ct-section] [data-row] { border-radius: var(--ct-inner-radius) !important; margin: 2px 0 0 ${INDENT}px !important; }
+    [data-ct-section] [data-row] { border-radius: var(--ct-inner-radius) !important; margin: 2px 0 0 ${INDENT}px !important; width: calc(100% - ${INDENT}px) !important; max-width: calc(100% - ${INDENT}px) !important; box-sizing: border-box !important; }
     [data-ct-section] [data-row-main-button] { color: var(--ct-soft-text) !important; font-weight: 400 !important; }
     [data-ct-section] [data-row][data-selected] [data-row-main-button],
     [data-ct-section] [data-row-main-button]:hover { color: var(--ct-text) !important; }
