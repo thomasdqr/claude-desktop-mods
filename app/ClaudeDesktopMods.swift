@@ -354,12 +354,14 @@ final class Model: ObservableObject {
         appliedSettings = snippetInstalled ? modSettings : [:]
         // Opened while Claude runs, say after an update: it ran them at Claude's launch.
         ranMods = claudeRunning && snippetInstalled && autoApply
-        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+        let timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.refresh()
                 await self?.applyAfterReload()
             }
         }
+        // Lets macOS group this wake-up with others, which saves energy.
+        timer.tolerance = 1
         if autoCheck { Task { await checkForUpdates() } }
         Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in
             Task { @MainActor in
@@ -375,25 +377,67 @@ final class Model: ObservableObject {
         }
     }
 
+    /// Runs every 2 s, so it reads a file only when the file changed, and touches a published
+    /// value only when it differs: each change redraws the window and the menu.
     func refresh() {
-        claudeRunning = claude != nil
-        claudeVersion = NSWorkspace.shared.urlForApplication(withBundleIdentifier: claudeBundleID).flatMap {
-            NSDictionary(contentsOf: $0.appendingPathComponent("Contents/Info.plist"))?["CFBundleShortVersionString"] as? String
+        set(\.claudeRunning, claude != nil)
+        set(\.claudeVersion, claudeInfo()?["CFBundleShortVersionString"] as? String)
+        if !claudeRunning { set(\.ranMods, false) }
+        set(\.accessibilityAllowed, Automation.isAllowed)
+        set(\.openAtLogin, SMAppService.mainApp.status == .enabled)
+        let developerSettings = changedFile(claudeData.appendingPathComponent("developer_settings.json"))
+        if let developerSettings {
+            set(\.developerMode, readJSON(developerSettings)?["allowDevTools"] as? Bool ?? false)
         }
-        if !claudeRunning { ranMods = false }
-        accessibilityAllowed = Automation.isAllowed
-        openAtLogin = SMAppService.mainApp.status == .enabled
-        let developerSettings = readJSON(claudeData.appendingPathComponent("developer_settings.json"))
-        developerMode = developerSettings?["allowDevTools"] as? Bool ?? false
-        let snippet = installedSnippets().first { $0["name"] as? String == "cdm" }
-        snippetInstalled = snippet != nil
+        // Claude's Preferences weigh about 1 MB and change often while it runs.
+        guard let preferences = changedFile(claudeData.appendingPathComponent("Preferences")) else { return }
+        let snippet = installedSnippets(preferences).first { $0["name"] as? String == "cdm" }
+        set(\.snippetInstalled, snippet != nil)
         let bundle = snippet?["content"] as? String ?? ""
-        snippetTakesLiveSettings = bundle.contains("__cdm.configure")
-        let modsLine = bundle.split(separator: "\n").first { $0.hasPrefix("// Mods: ") } ?? ""
-        loadedVersions = Dictionary(modsLine.dropFirst(9).split(separator: ", ").compactMap { item in
+        set(\.snippetTakesLiveSettings, bundle.contains("__cdm.configure"))
+        // The "// Mods:" line, found without splitting the whole bundle into lines.
+        let modsLine = bundle.range(of: "// Mods: ").map { start in
+            bundle[start.upperBound...].prefix { $0 != "\n" }
+        } ?? ""
+        set(\.loadedVersions, Dictionary(modsLine.split(separator: ", ").compactMap { item in
             let parts = item.split(separator: "@")
             return parts.count == 2 ? (String(parts[0]), String(parts[1])) : nil
-        }, uniquingKeysWith: { first, _ in first })
+        }, uniquingKeysWith: { first, _ in first }))
+    }
+
+    private func set<Value: Equatable>(_ property: ReferenceWritableKeyPath<Model, Value>, _ value: Value) {
+        if self[keyPath: property] != value { self[keyPath: property] = value }
+    }
+
+    /// Each file's size and date when refresh last read it.
+    private var fileStamps: [String: [FileAttributeKey: AnyHashable]] = [:]
+
+    /// The file if it changed since the last call for it, else nil. A missing file counts once.
+    private func changedFile(_ url: URL) -> URL? {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+        var stamp: [FileAttributeKey: AnyHashable] = [:]
+        stamp[.size] = attributes?[.size] as? AnyHashable
+        stamp[.modificationDate] = attributes?[.modificationDate] as? AnyHashable
+        if let before = fileStamps[url.path], before == stamp { return nil }
+        fileStamps[url.path] = stamp
+        return url
+    }
+
+    /// Where Claude is installed, looked up again only if it moves.
+    private var claudeApp: URL?
+    private var claudeInfoRead: [String: Any]?
+
+    /// Claude's Info.plist, re-read when Claude updates itself while this app runs.
+    private func claudeInfo() -> [String: Any]? {
+        if claudeApp.map({ !FileManager.default.fileExists(atPath: $0.path) }) ?? true {
+            claudeApp = NSWorkspace.shared.urlForApplication(withBundleIdentifier: claudeBundleID)
+            claudeInfoRead = nil
+        }
+        guard let plist = claudeApp?.appendingPathComponent("Contents/Info.plist") else { return nil }
+        if let changed = changedFile(plist) {
+            claudeInfoRead = NSDictionary(contentsOf: changed) as? [String: Any]
+        }
+        return claudeInfoRead
     }
 
     private func readJSON(_ url: URL) -> [String: Any]? {
@@ -401,8 +445,8 @@ final class Model: ObservableObject {
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
 
-    private func installedSnippets() -> [[String: Any]] {
-        let preferences = readJSON(claudeData.appendingPathComponent("Preferences"))
+    private func installedSnippets(_ url: URL) -> [[String: Any]] {
+        let preferences = readJSON(url)
         let devtools = (preferences?["electron"] as? [String: Any])?["devtools"] as? [String: Any]
         let snippets = (devtools?["preferences"] as? [String: Any])?["script-snippets"] as? String ?? "[]"
         return (try? JSONSerialization.jsonObject(with: Data(snippets.utf8))) as? [[String: Any]] ?? []
