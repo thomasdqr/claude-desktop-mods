@@ -14,6 +14,7 @@ and update them. CDM for short.
 
 | Mod | What it does | |
 |---|---|---|
+| [Bionic Reading](mods/bionic-reading) | Bolds the start of each word in Claude's replies, so they are faster to skim. Light, medium or strong. | <img src="mods/bionic-reading/preview.png" alt="Text drawn by Bionic Reading: the start of each word in bold" width="200"> |
 | [Color Tabs](mods/color-tabs) | Turns each project in the sidebar into a colored block with its own icon, like tab groups in Arc. Shows the latest sessions per block, and which block has a session running. | <img src="mods/color-tabs/preview.png" alt="Color Tabs in Claude's sidebar" width="200"> |
 
 Want to add yours? See [Writing a mod](CONTRIBUTING.md).
