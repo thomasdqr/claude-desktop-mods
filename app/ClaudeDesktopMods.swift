@@ -182,6 +182,7 @@ enum Automation {
 enum Key {
     static let i: CGKeyCode = 34
     static let p: CGKeyCode = 35
+    static let v: CGKeyCode = 9
     static let enter: CGKeyCode = 36
 }
 
@@ -321,6 +322,13 @@ final class Model: ObservableObject {
     /// from a snippet whose runtime takes them.
     @Published private var ranMods = false
     @Published private var snippetTakesLiveSettings = false
+    /// Whether Claude's console takes pasted code: the user typed "allow pasting" there once.
+    @Published private var consoleTakesPaste = false
+    /// Each mod's version in a bundle pasted into Claude's console, saved as its snippet only
+    /// once Claude quits: until then, the snippet in Preferences is older than what runs.
+    @Published private var pastedVersions: [String: String]? {
+        didSet { UserDefaults.standard.set(pastedVersions, forKey: "pastedVersions") }
+    }
     /// Keeps Claude's pages visible to Accessibility while the launch watches its page.
     private var keepWebPagesShown = false
     /// Set while mods wait for Claude's page, at launch or after a reload.
@@ -351,6 +359,7 @@ final class Model: ObservableObject {
     }
 
     init() {
+        pastedVersions = UserDefaults.standard.dictionary(forKey: "pastedVersions") as? [String: String]
         loadMods()
         refresh()
         appliedSettings = snippetInstalled ? modSettings : [:]
@@ -385,6 +394,7 @@ final class Model: ObservableObject {
         set(\.claudeRunning, claude != nil)
         set(\.claudeVersion, claudeInfo()?["CFBundleShortVersionString"] as? String)
         if !claudeRunning { set(\.ranMods, false) }
+        if pastedVersions != nil, !claudeRunning, busy == nil { Task { await saveSnippet() } }
         set(\.accessibilityAllowed, Automation.isAllowed)
         set(\.openAtLogin, SMAppService.mainApp.status == .enabled)
         let developerSettings = changedFile(claudeData.appendingPathComponent("developer_settings.json"))
@@ -393,7 +403,9 @@ final class Model: ObservableObject {
         }
         // Claude's Preferences weigh about 1 MB and change often while it runs.
         guard let preferences = changedFile(claudeData.appendingPathComponent("Preferences")) else { return }
-        let snippet = installedSnippets(preferences).first { $0["name"] as? String == "cdm" }
+        let devtools = devToolsPreferences(preferences)
+        set(\.consoleTakesPaste, devtools?["disable-self-xss-warning"] as? String == "true")
+        let snippet = installedSnippets(devtools).first { $0["name"] as? String == "cdm" }
         set(\.snippetInstalled, snippet != nil)
         let bundle = snippet?["content"] as? String ?? ""
         set(\.snippetTakesLiveSettings, bundle.contains("__cdm.configure"))
@@ -401,10 +413,15 @@ final class Model: ObservableObject {
         let modsLine = bundle.range(of: "// Mods: ").map { start in
             bundle[start.upperBound...].prefix { $0 != "\n" }
         } ?? ""
-        set(\.loadedVersions, Dictionary(modsLine.split(separator: ", ").compactMap { item in
+        set(\.loadedVersions, pastedVersions ?? versions(inModsLine: String(modsLine)))
+    }
+
+    /// "color-tabs@1.6.1, running-lines@0.2.0" as each mod's version.
+    private func versions(inModsLine line: String) -> [String: String] {
+        Dictionary(line.split(separator: ", ").compactMap { item in
             let parts = item.split(separator: "@")
             return parts.count == 2 ? (String(parts[0]), String(parts[1])) : nil
-        }, uniquingKeysWith: { first, _ in first }))
+        }, uniquingKeysWith: { first, _ in first })
     }
 
     private func set<Value: Equatable>(_ property: ReferenceWritableKeyPath<Model, Value>, _ value: Value) {
@@ -447,10 +464,13 @@ final class Model: ObservableObject {
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
 
-    private func installedSnippets(_ url: URL) -> [[String: Any]] {
-        let preferences = readJSON(url)
-        let devtools = (preferences?["electron"] as? [String: Any])?["devtools"] as? [String: Any]
-        let snippets = (devtools?["preferences"] as? [String: Any])?["script-snippets"] as? String ?? "[]"
+    private func devToolsPreferences(_ url: URL) -> [String: Any]? {
+        let devtools = (readJSON(url)?["electron"] as? [String: Any])?["devtools"] as? [String: Any]
+        return devtools?["preferences"] as? [String: Any]
+    }
+
+    private func installedSnippets(_ devtools: [String: Any]?) -> [[String: Any]] {
+        let snippets = devtools?["script-snippets"] as? String ?? "[]"
         return (try? JSONSerialization.jsonObject(with: Data(snippets.utf8))) as? [[String: Any]] ?? []
     }
 
@@ -522,6 +542,87 @@ final class Model: ObservableObject {
     var changesApplyLive: Bool {
         ranMods && snippetTakesLiveSettings && claudeRunning
             && liveChanges.values.reduce(0) { $0 + $1.count } == pendingChanges
+    }
+
+    /// Whether the waiting changes can run in the open Claude by pasting a new bundle in its
+    /// console: new mods, new versions, mods turned on or off. Its snippet is saved when Claude quits.
+    var changesApplyByPaste: Bool {
+        enabled && claudeRunning && consoleTakesPaste && snippetTakesLiveSettings && Automation.isAllowed
+    }
+
+    /// Builds the bundle and pastes it in Claude's console: it stops the mods running there
+    /// and starts the new set. The snippet in Preferences waits for Claude to quit.
+    func applyByPaste() async {
+        busy = "Building mods…"
+        let built = await runScript("install.py", "--build-only")
+        busy = nil
+        let bundleURL = URL(fileURLWithPath: repoPath).appendingPathComponent("dist/cdm.js")
+        guard built == "Done.", let bundle = try? String(contentsOf: bundleURL, encoding: .utf8) else {
+            message = built == "Done." ? "Couldn't read the built mods." : built
+            return
+        }
+        let pasted = await pasteInConsole(bundle, status: "Running mods…")
+        Automation.bringToFront(ProcessInfo.processInfo.processIdentifier)
+        guard pasted else { return }
+        let modsLine = bundle.range(of: "// Mods: ").map { bundle[$0.upperBound...].prefix { $0 != "\n" } } ?? ""
+        pastedVersions = versions(inModsLine: String(modsLine))
+        set(\.loadedVersions, pastedVersions ?? [:])
+        appliedSettings = modSettings
+        ranMods = true
+        message = "Mods running. No restart needed."
+        log("Pasted the bundle: \(modsLine)")
+    }
+
+    /// Pastes `text` in Claude's console and runs it, then gives the clipboard back.
+    private func pasteInConsole(_ text: String, status: String) async -> Bool {
+        let pasteboard = NSPasteboard.general
+        let saved: [NSPasteboardItem] = pasteboard.pasteboardItems?.map { item in
+            let copy = NSPasteboardItem()
+            for type in item.types { if let data = item.data(forType: type) { copy.setData(data, forType: type) } }
+            return copy
+        } ?? []
+        defer {
+            pasteboard.clearContents()
+            if !saved.isEmpty { pasteboard.writeObjects(saved) }
+        }
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        return await inDevTools(status) { pid, devTools in
+            guard await self.showConsole(pid, devTools) else { return false }
+            Automation.press(Key.v, .maskCommand, to: pid)
+            // A large paste takes the console a moment to take in.
+            try? await Task.sleep(for: .milliseconds(min(3000, 300 + text.utf8.count / 1000)))
+            Automation.press(Key.enter, to: pid)
+            try? await Task.sleep(for: .milliseconds(500))
+            return true
+        }
+    }
+
+    /// Saves the bundle as Claude's snippet once Claude is closed, without reopening it.
+    private func saveSnippet() async {
+        busy = "Saving mods…"
+        let output = await runScript("install.py", "--no-open")
+        busy = nil
+        log("Saved the pasted bundle as the snippet: \(output)")
+        pastedVersions = nil
+        // Reads the saved snippet again.
+        fileStamps = [:]
+        refresh()
+    }
+
+    /// Opens the console with the command menu's Show Console, which puts the cursor there.
+    private func showConsole(_ pid: pid_t, _ devTools: AXUIElement) async -> Bool {
+        Automation.press(Key.p, [.maskCommand, .maskShift], to: pid)
+        guard await waitUntil(timeout: .milliseconds(1500), interval: .milliseconds(30), {
+            Automation.isFocused(devTools, of: pid) && Automation.isInCommandMenu(of: pid)
+        }) else { return false }
+        Automation.type("Show Console", to: pid)
+        try? await Task.sleep(for: .milliseconds(200))
+        Automation.press(Key.enter, to: pid)
+        // Types into Claude only while the cursor is in DevTools, never in a chat.
+        return await waitUntil(timeout: .milliseconds(1500), interval: .milliseconds(30), {
+            Automation.isFocused(devTools, of: pid) && Automation.isInConsole(of: pid)
+        })
     }
 
     /// Sends the changed settings to the mods running in Claude, which restart with them.
@@ -718,6 +819,7 @@ final class Model: ObservableObject {
     func setEnabled(_ on: Bool) async {
         busy = on ? "Turning on mods…" : "Turning off mods…"
         message = nil
+        pastedVersions = nil
         await quitClaude()
         // The scripts write Claude's settings while it's closed, then reopen it.
         let output = await runScript(on ? "install.py" : "uninstall.py")
@@ -800,7 +902,8 @@ final class Model: ObservableObject {
         // while, and run them again on a new page.
         for run in 1...3 {
             page = claudePage(of: pid)
-            await applyMods()
+            // Claude may have started before the pasted mods were saved as its snippet.
+            if pastedVersions != nil { await applyByPaste() } else { await applyMods() }
             log("Ran mods: \(message ?? "no message")")
             var newPage: AXUIElement?
             let replaced = await waitUntil(timeout: .seconds(20), interval: .milliseconds(500)) {
@@ -828,7 +931,8 @@ final class Model: ObservableObject {
             return
         }
         try? await Task.sleep(for: pageLoadDelay)
-        await applyMods()
+        // A reloaded page lost the pasted mods, and the snippet doesn't have them yet.
+        if pastedVersions != nil { await applyByPaste() } else { await applyMods() }
         log("Ran mods: \(message ?? "no message")")
     }
 
@@ -958,11 +1062,11 @@ final class Model: ObservableObject {
             .first(where: FileManager.default.isExecutableFile(atPath:))
     }
 
-    private func runScript(_ name: String) async -> String {
+    private func runScript(_ name: String, _ arguments: String...) async -> String {
         guard let python else { return "Python 3 wasn't found." }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: python)
-        process.arguments = [(repoPath as NSString).appendingPathComponent(name)]
+        process.arguments = [(repoPath as NSString).appendingPathComponent(name)] + arguments
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe
@@ -1616,6 +1720,13 @@ struct ContentView: View {
                          : "\(model.pendingChanges) changes, no restart needed")
                     Spacer(minLength: 8)
                     Button("Apply") { Task { await model.applyLiveSettings() } }
+                        .buttonStyle(AppButtonStyle())
+                } else if model.pendingChanges > 0, model.changesApplyByPaste {
+                    Image(systemName: "checkmark.circle")
+                    Text(model.pendingChanges == 1 ? "1 change, no restart needed"
+                         : "\(model.pendingChanges) changes, no restart needed")
+                    Spacer(minLength: 8)
+                    Button("Apply") { Task { await model.applyByPaste() } }
                         .buttonStyle(AppButtonStyle())
                 } else if model.pendingChanges > 0 {
                     Image(systemName: "arrow.clockwise")

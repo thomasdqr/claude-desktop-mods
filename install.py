@@ -5,11 +5,14 @@ It bundles the runtime and the enabled mods (mods/*/manifest.json, switched on o
 in settings.json) into one DevTools snippet, then, once Claude is quit, turns on
 Developer Mode and saves the snippet in Claude's DevTools. Claude then reopens.
 To run the mods after each launch: ⌥⌘I, ⌘P, !cdm, Enter, or let the app do it.
+
+--build-only writes dist/cdm.js and stops. --no-open saves it without reopening Claude.
 """
 import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -148,6 +151,9 @@ def install_snippet(data, bundle):
 def main():
     bundle, enabled = build_bundle()
     print(f"Bundled {len(enabled)} mod(s): {', '.join(enabled) or 'none'} ({len(bundle) // 1024} KB).")
+    # The app pastes dist/cdm.js in the open Claude, then saves it with --no-open once Claude quits.
+    if "--build-only" in sys.argv:
+        return
 
     # Claude rewrites its preferences when it quits, so they can only change while it's closed.
     if claude_is_running():
@@ -162,6 +168,8 @@ def main():
     update_json(PREFERENCES, lambda data: install_snippet(data, bundle))
     print("Developer Mode is on and the mods are saved in Claude's DevTools.")
 
+    if "--no-open" in sys.argv:
+        return
     subprocess.run(["open", "-b", "com.anthropic.claudefordesktop"], check=True)
     print("Claude is reopening. To run the mods: ⌥⌘I, then ⌘P, type !cdm, press Enter.")
 
