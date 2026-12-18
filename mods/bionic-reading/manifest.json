@@ -1,0 +1,24 @@
+{
+  "id": "bionic-reading",
+  "name": "Bionic Reading",
+  "version": "0.1.0",
+  "description": "Bolds the start of each word in Claude's replies, to make them easier to read.",
+  "author": "fabrahaingo",
+  "icon": { "symbol": "textformat", "color": "#7A5AF8" },
+  "main": "main.js",
+  "settings": [
+    {
+      "key": "intensity",
+      "type": "choice",
+      "label": "Bold amount",
+      "description": "How much of each word is bold.",
+      "options": [
+        { "value": "light", "label": "Light (30%)" },
+        { "value": "medium", "label": "Medium (50%)" },
+        { "value": "strong", "label": "Strong (70%)" }
+      ],
+      "default": "medium"
+    }
+  ],
+  "testedOn": "Claude 19.9903"
+}
