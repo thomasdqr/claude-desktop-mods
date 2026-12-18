@@ -313,6 +313,8 @@ final class Model: ObservableObject {
     @Published var updates: [String: String] = [:]
     /// What each update changes: the subject of the commit that raised its version.
     @Published var updateNotes: [String: String] = [:]
+    /// Mods upstream that the pulled folder doesn't have yet, by name. Updating brings them in.
+    @Published var newMods: [String] = []
     /// A higher version of this app, upstream or pulled but not built yet.
     @Published var appUpdate: String?
     /// Whether this app ran the mods in the Claude that's open: live settings need them running,
@@ -629,6 +631,16 @@ final class Model: ObservableObject {
         }
         updates = found
         updateNotes = notes
+        let known = Set(mods.map(\.id))
+        var added: [String] = []
+        for path in (await git("ls-tree", "--name-only", "@{u}", "mods/") ?? "").split(separator: "\n") {
+            let id = String(path.dropFirst("mods/".count))
+            guard !known.contains(id),
+                  let text = await git("show", "@{u}:mods/\(id)/manifest.json"),
+                  let json = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { continue }
+            added.append(json["name"] as? String ?? id)
+        }
+        newMods = added
         let pulled = try? String(contentsOfFile: (repoPath as NSString).appendingPathComponent("app/VERSION"))
         let upstream = await git("show", "@{u}:app/VERSION")
         appUpdate = [pulled, upstream].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -637,7 +649,7 @@ final class Model: ObservableObject {
         lastChecked = Date()
     }
 
-    var updateCount: Int { updates.count + (appUpdate == nil ? 0 : 1) }
+    var updateCount: Int { updates.count + newMods.count + (appUpdate == nil ? 0 : 1) }
 
     /// Pulls the repository: every mod's update and the catalog's new mods at once.
     func update() async {
@@ -652,10 +664,11 @@ final class Model: ObservableObject {
         loadMods()
         updates = [:]
         updateNotes = [:]
+        newMods = []
     }
 
     func updateAll() async {
-        if !updates.isEmpty { await update() }
+        if !updates.isEmpty || !newMods.isEmpty { await update() }
         if appUpdate != nil, message == nil { await updateApp() }
     }
 
@@ -1430,6 +1443,9 @@ struct ContentView: View {
                             .font(.system(size: 12))
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    ForEach(model.newMods, id: \.self) { name in
+                        Text("New in the catalog: \(name)").font(.system(size: 12))
+                    }
                     if let appUpdate = model.appUpdate {
                         Text("Claude Desktop Mods \(appUpdate): the app restarts to update").font(.system(size: 12))
                     }
@@ -1450,6 +1466,20 @@ struct ContentView: View {
 
     private var catalogPage: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if !model.newMods.isEmpty {
+                ListRow {
+                    HStack(spacing: 10) {
+                        Image(systemName: "sparkles").font(.system(size: 15))
+                        Text(model.newMods.count == 1 ? "New: \(model.newMods[0])" : "\(model.newMods.count) new mods: \(model.newMods.joined(separator: ", "))")
+                            .font(.system(size: 13, weight: .semibold))
+                        Spacer(minLength: 8)
+                        Button("Get") { Task { await model.update() } }
+                            .buttonStyle(AppButtonStyle(prominent: true))
+                            .disabled(model.busy != nil)
+                    }
+                    .foregroundStyle(Color.accent)
+                }
+            }
             ForEach(model.mods) { mod in
                 ListRow {
                     HStack(spacing: 10) {
