@@ -1,0 +1,23 @@
+name: Assign the owner
+
+# Assigns every new pull request to the repository's owner, so it reaches them to merge.
+# pull_request_target runs with a token that can write, also for pull requests from forks.
+# It checks out no code from the pull request, so it never runs a contributor's code.
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review]
+
+permissions:
+  pull-requests: write
+  issues: write
+
+jobs:
+  assign:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Assign the owner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --add-assignee "$OWNER"
